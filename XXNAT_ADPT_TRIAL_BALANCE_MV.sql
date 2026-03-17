@@ -8,7 +8,67 @@
                           change to ON COMMIT if real-time is needed.
    ================================================================= */
 
--- Step 1: Create the materialized view log tables for fast refresh (optional).
+/* =================================================================
+   PREREQUISITE: Direct object grants required for materialized views
+   -----------------------------------------------------------------
+   ORA-00942 occurs because Oracle does NOT allow role-based privileges
+   when creating materialized views. The creating user (e.g. ADAPTIVE)
+   must have DIRECT SELECT grants on every referenced table and view.
+
+   Run the following as a DBA or as the APPS schema owner:
+   ================================================================= */
+
+-- Step 0: Diagnostic — find which objects are missing direct grants
+-- Run this as the MV owner (e.g. ADAPTIVE) to identify gaps:
+/*
+SELECT object_name, object_type, 'MISSING DIRECT GRANT' status
+FROM (
+    SELECT 'GL_ACCESS_SETS'          object_name, 'TABLE' object_type FROM DUAL UNION ALL
+    SELECT 'GL_ACCESS_SET_LEDGERS',  'TABLE'  FROM DUAL UNION ALL
+    SELECT 'FND_FLEX_VALUES_VL',     'VIEW'   FROM DUAL UNION ALL
+    SELECT 'GL_PERIODS',             'TABLE'  FROM DUAL UNION ALL
+    SELECT 'GL_LEDGER_RELATIONSHIPS','TABLE'  FROM DUAL UNION ALL
+    SELECT 'GL_LEDGERS',             'TABLE'  FROM DUAL UNION ALL
+    SELECT 'GL_CONS_ROLLUP_RANGES_V','VIEW'   FROM DUAL UNION ALL
+    SELECT 'GL_CONS_SEGMENT_MAP_V',  'VIEW'   FROM DUAL UNION ALL
+    SELECT 'GL_COA_MAPPINGS',        'TABLE'  FROM DUAL UNION ALL
+    SELECT 'GL_CODE_COMBINATIONS',   'TABLE'  FROM DUAL UNION ALL
+    SELECT 'GL_BALANCES',            'TABLE'  FROM DUAL
+) needed
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM   all_tab_privs
+    WHERE  table_schema = 'APPS'
+    AND    table_name   = needed.object_name
+    AND    privilege     = 'SELECT'
+    AND    grantee       = USER
+    AND    type         != 'ROLE'
+);
+*/
+
+-- Step 0a: Grant direct SELECT on all referenced tables (run as APPS or DBA)
+GRANT SELECT ON apps.gl_access_sets          TO ADAPTIVE;
+GRANT SELECT ON apps.gl_access_set_ledgers   TO ADAPTIVE;
+GRANT SELECT ON apps.gl_periods              TO ADAPTIVE;
+GRANT SELECT ON apps.gl_ledger_relationships TO ADAPTIVE;
+GRANT SELECT ON apps.gl_ledgers              TO ADAPTIVE;
+GRANT SELECT ON apps.gl_coa_mappings         TO ADAPTIVE;
+GRANT SELECT ON apps.gl_code_combinations    TO ADAPTIVE;
+GRANT SELECT ON apps.gl_balances             TO ADAPTIVE;
+
+-- Step 0b: Grant direct SELECT on referenced views
+--          NOTE: For views, you may also need grants on their underlying
+--          base tables. If these grants still fail, grant on the base tables
+--          that back these views (check with: SELECT text FROM all_views
+--          WHERE owner='APPS' AND view_name='<view_name>').
+GRANT SELECT ON apps.fnd_flex_values_vl       TO ADAPTIVE;
+GRANT SELECT ON apps.gl_cons_rollup_ranges_v  TO ADAPTIVE;
+GRANT SELECT ON apps.gl_cons_segment_map_v    TO ADAPTIVE;
+
+-- Step 0c: Grant CREATE MATERIALIZED VIEW privilege if not already granted
+GRANT CREATE MATERIALIZED VIEW TO ADAPTIVE;
+
+-- Step 1: (Optional) Create materialized view log tables for fast refresh.
 --         If you do not need fast refresh, skip these and use COMPLETE refresh.
 
 -- Step 2: Create the materialized view
